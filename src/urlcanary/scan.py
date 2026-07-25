@@ -77,15 +77,31 @@ def _classify_ip_literal(host: str | None) -> str | None:
     lower_dot = host.lower()
     if any(seg.startswith("0x") for seg in lower_dot.split(".")):
         return "ipv4"
-    # Octal form: any octet starts with 0 and has more than one digit (e.g.
-    # ``0177``) or contains a leading ``0`` segment that is not `0`.
+    # Legacy IPv4 text accepted by libc follows inet_aton semantics: one to
+    # four numeric components, with decimal, octal, or hex bases. Component
+    # widths depend on the number of parts (8.8.8.8, 8.8.16, 8.24, or 32
+    # bits). Validate the values so hostname-like numeric strings are not
+    # over-classified.
     parts = host.split(".")
-    if len(parts) == 4 and all(p.isdigit() for p in parts):
-        if any(p.startswith("0") and len(p) > 1 for p in parts):
-            return "ipv4"
-    # Integer form: a single integer that fits in 32 bits.
-    if host.isdigit() and 0 <= int(host) <= 0xFFFFFFFF:
-        return "ipv4"
+    if 1 <= len(parts) <= 4 and all(parts):
+        try:
+            values = [
+                int(p, 16) if p.lower().startswith("0x")
+                else int(p, 8) if len(p) > 1 and p.startswith("0")
+                else int(p, 10)
+                for p in parts
+            ]
+        except ValueError:
+            values = []
+        if values:
+            limits = {
+                1: (0xFFFFFFFF,),
+                2: (0xFF, 0xFFFFFF),
+                3: (0xFF, 0xFF, 0xFFFF),
+                4: (0xFF, 0xFF, 0xFF, 0xFF),
+            }[len(values)]
+            if all(0 <= value <= limit for value, limit in zip(values, limits)):
+                return "ipv4"
     return None
 
 
@@ -204,9 +220,14 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
         return finding
 
     finding.scheme = parts.scheme.lower() if parts.scheme else None
-    finding.host = _host_fingerprint(parts.hostname)
-    finding.port = parts.port
-    finding.userinfo = parts.username or None
+    try:
+        finding.host = _host_fingerprint(parts.hostname)
+        finding.port = parts.port
+        finding.userinfo = parts.username or None
+    except (ValueError, TypeError) as exc:
+        finding.severity = Severity.CRITICAL
+        finding.notes.append(f"port parse error: {exc}")
+        return finding
 
     # The parser-differential overlay.
     diff = differential(url)

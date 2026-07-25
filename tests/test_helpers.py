@@ -169,6 +169,38 @@ def test__classify_ip_literal_edge_cases():
     assert _classify_ip_literal("garbage:::") is None
 
 
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.1",
+        "127.0.1",
+        "0.1",
+        "0.0.1",
+        "1.2.3",
+        "10.1",
+        "192.168.1",
+        "017700000001",
+        "017700000000",
+    ],
+)
+def test__classify_ip_literal_glibc_ipv4_forms(host):
+    assert _classify_ip_literal(host) == "ipv4"
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "256.1",
+        "1.2.65536",
+        "08.0.0.1",
+        "0177000000018",
+        "1.2.example",
+    ],
+)
+def test__classify_ip_literal_rejects_invalid_ipv4_forms(host):
+    assert _classify_ip_literal(host) is None
+
+
 def test_check_returns_critical_for_non_string():
     f = check(123)  # type: ignore[arg-type]
     assert f.severity == "critical"
@@ -184,6 +216,23 @@ def test_check_returns_critical_for_empty_url():
     f = check("")
     assert f.severity == "critical"
     assert "empty" in f.notes[0].lower()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com:99999999/",
+        "http://example.com:-1/",
+        "http://example.com:00080abc/",
+        "http://example.com:+80/",
+        "http://example.com:65536/",
+    ],
+)
+def test_check_returns_critical_for_malformed_port(url):
+    f = check(url)
+    assert f.severity == "critical"
+    assert f.port is None
+    assert any("port parse error" in note for note in f.notes)
 
 
 def test_check_returns_critical_for_none_url():
@@ -643,6 +692,12 @@ def test_fuzz_raises_on_negative():
 
 def test_fuzz_zero_count():
     assert fuzz("http://example.com/", count=0) == []
+
+
+def test_fuzz_malformed_port_seed_produces_checkable_urls():
+    out = fuzz("https://example.com:99999999/", count=50, seed_rng=42)
+    assert len(out) == 50
+    assert all(check(url).severity for url in out)
 
 
 # ---------------------------------------------------------------------------
