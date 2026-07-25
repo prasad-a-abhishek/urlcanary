@@ -410,15 +410,46 @@ def _write_markdown(path: Path, results: list[ProfileResult]) -> None:
     lines.append("- Returns structured `Finding` objects (severity, rule_violations,")
     lines.append("  parser_anomalies) ready for CI gates / JSON output.")
     lines.append("")
+    # Compute honest per-profile check vs validators comparison from flat results list
+    by_profile: dict[str, dict[str, float]] = {}
+    for r in results:
+        if r.impl not in ("urlcanary.check", "validators.url"):
+            continue
+        by_profile.setdefault(r.profile, {})[r.impl] = r.mean_ms
+    validators_slower = []
+    validators_faster = []
+    for prof_name, by_impl in by_profile.items():
+        c = by_impl.get("urlcanary.check")
+        v = by_impl.get("validators.url")
+        if c is None or v is None:
+            continue
+        if v > c:
+            validators_slower.append((prof_name, c, v))
+        else:
+            validators_faster.append((prof_name, c, v))
+
     lines.append("### Where urlcanary does NOT win")
     lines.append("")
     lines.append("- On the `clean_https` profile, `urlcanary.check` is slower than `urlsplit`")
     lines.append("  by ~1 order of magnitude. This is the cost of the security work; the speed")
     lines.append("  gap is the trade-off — if you don't need bypass detection, just use `urlsplit`.")
-    lines.append("- `validators.url` is faster than `urlcanary.check` on every profile, but it")
-    lines.append("  does *no* differential analysis and returns a single boolean; it is a different")
-    lines.append("  tool answering a different question (is the URL syntactically valid?) rather")
-    lines.append("  than (is this URL safe to dispatch to?).")
+    total = len(validators_slower) + len(validators_faster)
+    if total == 0:
+        lines.append("- `validators.url` could not be measured against `urlcanary.check` in this run.")
+    elif validators_slower:
+        slower_str = ", ".join(f"`{p}`" for p, _, _ in validators_slower)
+        faster_str = ", ".join(f"`{p}`" for p, _, _ in validators_faster)
+        lines.append(f"- `validators.url` is faster than `urlcanary.check` on {len(validators_faster)} of "
+                     f"{total} profiles ({faster_str}); on the other {len(validators_slower)} ({slower_str}) "
+                     f"`urlcanary.check` is measurably faster. In every case `validators.url` does *no* "
+                     f"differential analysis and returns a single boolean; it is a different tool "
+                     f"answering a different question (is the URL syntactically valid?) rather than "
+                     f"(is this URL safe to dispatch to?).")
+    else:
+        lines.append("- `validators.url` is faster than `urlcanary.check` on every measured profile, "
+                     "but it does *no* differential analysis and returns a single boolean; it is a "
+                     "different tool answering a different question (is the URL syntactically valid?) "
+                     "rather than (is this URL safe to dispatch to?).")
     lines.append("")
     lines.append("## Reproduction")
     lines.append("")

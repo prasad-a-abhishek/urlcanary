@@ -22,8 +22,13 @@ rules = Allowlist(
     forbid_ip_literals=True,
 )
 finding = check("http://***@evil.com/", rules=rules)
-# finding.severity == "critical"
-# finding.parser_anomalies[0]["field"] == "hostname"
+# finding.severity    == "critical"   (forbid_userinfo rule fires; raw userinfo is suspicious)
+# finding.rule_violations == ["forbid_userinfo", "host_not_in_allowlist"]
+# finding.userinfo    == "***"
+# finding.host        == "evil.com"
+# finding.recommendation == "reject"
+# finding.parser_anomalies is empty for this input because both urlsplit and urlparse
+# agree on hostname="evil.com"; the danger is the rule bypass, not the parser diff.
 ```
 
 ## ⚡ Performance & Benchmarks
@@ -73,13 +78,20 @@ on the planet, and its docs themselves say:
 That "code defensively" footnote is the problem every Python team has to solve
 in isolation. `urlcanary` solves it once:
 
-- **`http://***@evil.com/`** — `urlsplit().hostname` returns `'evil.com'` while
-  the human sees `google.com`. `urlcanary.differential` flags this.
+- **`http://***@evil.com/`** — both `urlsplit().hostname` and `urlparse().hostname`
+  return `'evil.com'`, but the raw userinfo segment is `***`, which a naive
+  allowlist that pattern-matches on the substring before `@` would silently
+  accept. `urlcanary.check` flags `forbid_userinfo` as `critical` once the
+  rule is enabled; `urlcanary.differential` flags `userinfo_confusion` on
+  the suspicious userinfo even without the rule.
+- **Percent-encoded host bypass** — `http://google.com%2eevil.com/` parses
+  with `urlsplit` to hostname `google.com%2eevil.com` (which an allowlist on
+  `google.com` misses), but the percent-decoded re-parse shows the actual
+  host is `google.com.evil.com`. `urlcanary.differential` flags the
+  three-way `hostname` disagreement as `critical`.
 - **Decimal/hex/octal IP literals** — `0x7f000001`, `2130706433`, `0177.0.0.1`
   are all forms of `127.0.0.1` that an allowlist on `example.com` would miss.
-  `urlcanary` catches them all.
-- **Backslash as separator** — `http://***@evil.com/` parses
-  differently across parsers. `urlcanary` flags the disagreement.
+  `urlcanary` catches them all under `forbid_ip_literals`.
 - **Unicode lookalikes** — `exаmple.com` (Cyrillic 'а') is not `example.com`.
   `urlcanary` flags the non-ASCII host.
 
