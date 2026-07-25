@@ -37,55 +37,55 @@
 
 | Profile | URLs | Implementation | Iter | Mean (ms) | P95 (ms) | Peak (KB) |
 |---|---:|---|---:|---:|---:|---:|
-| clean_https | 100 | urlcanary.check | 5 | 7.86 | 8.53 | 96.7 |
-| clean_https | 100 | urlcanary.differential | 5 | 3.80 | 3.90 | 117.0 |
-| clean_https | 100 | urllib.parse.urlsplit | 5 | 0.17 | 0.80 | 5.8 |
-| clean_https | 100 | validators.url | 5 | 19.68 | 86.22 | 56.7 |
-| clean_http | 100 | urlcanary.check | 5 | 7.09 | 7.29 | 89.4 |
-| clean_http | 100 | urlcanary.differential | 5 | 3.27 | 3.29 | 107.7 |
-| clean_http | 100 | urllib.parse.urlsplit | 5 | 0.12 | 0.57 | 4.7 |
-| clean_http | 100 | validators.url | 5 | 2.10 | 2.12 | 3.2 |
-| userinfo_attack | 100 | urlcanary.check | 5 | 8.58 | 8.73 | 101.2 |
-| userinfo_attack | 100 | urlcanary.differential | 5 | 3.82 | 3.91 | 120.4 |
+| clean_https | 100 | urlcanary.check | 5 | 7.95 | 8.49 | 96.7 |
+| clean_https | 100 | urlcanary.differential | 5 | 3.82 | 3.84 | 117.0 |
+| clean_https | 100 | urllib.parse.urlsplit | 5 | 0.16 | 0.78 | 5.8 |
+| clean_https | 100 | validators.url | 5 | 19.65 | 86.18 | 56.7 |
+| clean_http | 100 | urlcanary.check | 5 | 7.33 | 7.53 | 89.4 |
+| clean_http | 100 | urlcanary.differential | 5 | 3.28 | 3.33 | 107.7 |
+| clean_http | 100 | urllib.parse.urlsplit | 5 | 0.12 | 0.55 | 4.7 |
+| clean_http | 100 | validators.url | 5 | 2.06 | 2.11 | 3.2 |
+| userinfo_attack | 100 | urlcanary.check | 5 | 8.56 | 8.74 | 101.2 |
+| userinfo_attack | 100 | urlcanary.differential | 5 | 3.93 | 3.97 | 120.4 |
 | userinfo_attack | 100 | urllib.parse.urlsplit | 5 | 0.12 | 0.56 | 6.5 |
-| userinfo_attack | 100 | validators.url | 5 | 4.12 | 11.58 | 31.7 |
-| ip_literal | 104 | urlcanary.check | 5 | 6.04 | 6.30 | 52.1 |
-| ip_literal | 104 | urlcanary.differential | 5 | 1.95 | 1.96 | 52.8 |
+| userinfo_attack | 100 | validators.url | 5 | 4.13 | 11.57 | 31.7 |
+| ip_literal | 104 | urlcanary.check | 5 | 6.12 | 6.38 | 52.1 |
+| ip_literal | 104 | urlcanary.differential | 5 | 1.95 | 1.97 | 52.8 |
 | ip_literal | 104 | urllib.parse.urlsplit | 5 | 0.01 | 0.01 | 1.0 |
-| ip_literal | 104 | validators.url | 5 | 20.76 | 21.55 | 23.2 |
-| fragment_attack | 102 | urlcanary.check | 5 | 8.72 | 8.80 | 109.6 |
-| fragment_attack | 102 | urlcanary.differential | 5 | 4.03 | 4.17 | 126.3 |
-| fragment_attack | 102 | urllib.parse.urlsplit | 5 | 0.15 | 0.72 | 7.1 |
-| fragment_attack | 102 | validators.url | 5 | 2.15 | 2.20 | 3.2 |
-| unicode_lookalike | 100 | urlcanary.check | 5 | 8.47 | 8.59 | 92.4 |
-| unicode_lookalike | 100 | urlcanary.differential | 5 | 4.00 | 4.07 | 109.9 |
-| unicode_lookalike | 100 | urllib.parse.urlsplit | 5 | 0.13 | 0.62 | 4.9 |
-| unicode_lookalike | 100 | validators.url | 5 | 12.23 | 13.10 | 22.9 |
-| backslash_separator | 102 | urlcanary.check | 5 | 6.87 | 7.10 | 84.6 |
-| backslash_separator | 102 | urlcanary.differential | 5 | 3.02 | 3.07 | 94.7 |
-| backslash_separator | 102 | urllib.parse.urlsplit | 5 | 0.10 | 0.45 | 3.8 |
-| backslash_separator | 102 | validators.url | 5 | 19.34 | 20.46 | 51.3 |
-| long_path | 100 | urlcanary.check | 5 | 7.50 | 8.10 | 101.8 |
-| long_path | 100 | urlcanary.differential | 5 | 3.26 | 3.28 | 128.6 |
-| long_path | 100 | urllib.parse.urlsplit | 5 | 0.12 | 0.56 | 6.2 |
-| long_path | 100 | validators.url | 5 | 2.14 | 2.19 | 3.2 |
-| percent_encoded | 100 | urlcanary.check | 5 | 9.81 | 10.57 | 129.5 |
-| percent_encoded | 100 | urlcanary.differential | 5 | 5.45 | 5.51 | 158.4 |
+| ip_literal | 104 | validators.url | 5 | 20.45 | 20.59 | 23.2 |
+| fragment_attack | 102 | urlcanary.check | 5 | 8.75 | 8.78 | 109.6 |
+| fragment_attack | 102 | urlcanary.differential | 5 | 4.03 | 4.07 | 126.3 |
+| fragment_attack | 102 | urllib.parse.urlsplit | 5 | 0.16 | 0.74 | 7.1 |
+| fragment_attack | 102 | validators.url | 5 | 2.10 | 2.18 | 3.2 |
+| unicode_lookalike | 100 | urlcanary.check | 5 | 8.52 | 8.56 | 92.4 |
+| unicode_lookalike | 100 | urlcanary.differential | 5 | 3.89 | 3.91 | 109.9 |
+| unicode_lookalike | 100 | urllib.parse.urlsplit | 5 | 0.12 | 0.58 | 4.9 |
+| unicode_lookalike | 100 | validators.url | 5 | 12.11 | 12.88 | 22.9 |
+| backslash_separator | 102 | urlcanary.check | 5 | 6.65 | 6.76 | 84.6 |
+| backslash_separator | 102 | urlcanary.differential | 5 | 2.92 | 2.94 | 94.7 |
+| backslash_separator | 102 | urllib.parse.urlsplit | 5 | 0.10 | 0.43 | 3.8 |
+| backslash_separator | 102 | validators.url | 5 | 18.48 | 18.63 | 51.3 |
+| long_path | 100 | urlcanary.check | 5 | 7.62 | 7.64 | 101.8 |
+| long_path | 100 | urlcanary.differential | 5 | 3.26 | 3.30 | 128.6 |
+| long_path | 100 | urllib.parse.urlsplit | 5 | 0.12 | 0.54 | 6.2 |
+| long_path | 100 | validators.url | 5 | 2.13 | 2.21 | 3.2 |
+| percent_encoded | 100 | urlcanary.check | 5 | 9.75 | 10.20 | 129.5 |
+| percent_encoded | 100 | urlcanary.differential | 5 | 5.45 | 5.48 | 158.4 |
 | percent_encoded | 100 | urllib.parse.urlsplit | 5 | 0.15 | 0.70 | 5.5 |
-| percent_encoded | 100 | validators.url | 5 | 2.82 | 2.92 | 3.2 |
-| mixed_garbage | 100 | urlcanary.check | 5 | 7.42 | 7.58 | 87.1 |
-| mixed_garbage | 100 | urlcanary.differential | 5 | 3.51 | 3.63 | 105.8 |
-| mixed_garbage | 100 | urllib.parse.urlsplit | 5 | 0.13 | 0.61 | 4.6 |
-| mixed_garbage | 100 | validators.url | 5 | 4.47 | 5.49 | 9.7 |
+| percent_encoded | 100 | validators.url | 5 | 2.81 | 2.85 | 3.2 |
+| mixed_garbage | 100 | urlcanary.check | 5 | 7.56 | 7.61 | 87.1 |
+| mixed_garbage | 100 | urlcanary.differential | 5 | 3.48 | 3.49 | 105.8 |
+| mixed_garbage | 100 | urllib.parse.urlsplit | 5 | 0.12 | 0.56 | 4.6 |
+| mixed_garbage | 100 | validators.url | 5 | 4.38 | 4.90 | 9.7 |
 
 ## Aggregate by implementation
 
 | Implementation | Profiles measured | Mean ms (across all profiles) | Mean peak KB |
 |---|---:|---:|---:|
-| urlcanary.check | 10 | 7.84 | 94.4 |
-| urlcanary.differential | 10 | 3.61 | 112.2 |
+| urlcanary.check | 10 | 7.88 | 94.4 |
+| urlcanary.differential | 10 | 3.60 | 112.2 |
 | urllib.parse.urlsplit | 10 | 0.12 | 5.0 |
-| validators.url | 10 | 8.98 | 20.8 |
+| validators.url | 10 | 8.83 | 20.8 |
 
 ## Trade-off statement
 
