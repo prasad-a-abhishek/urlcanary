@@ -1,0 +1,244 @@
+# urlcanary
+
+> **A canary in the URL parser: detect SSRF and parser-confusion bypasses before they reach your outbound HTTP client.**
+
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
+[![Dependencies: 0](https://img.shields.io/badge/deps-0-brightgreen.svg)](./pyproject.toml)
+
+## Quick Start
+
+```bash
+pip install git+https://github.com/prasad-a-abhishek/urlcanary.git
+```
+
+```python
+from urlcanary import check, Allowlist
+
+rules = Allowlist(
+    schemes={"http", "https"},
+    hosts={"example.com", "*.example.com"},
+    forbid_userinfo=True,
+    forbid_ip_literals=True,
+)
+findings = check("http://***@evil.com/", rules=rules)
+# findings[0].severity == "critical"
+# findings[0].parser_anomalies[0]["field"] == "hostname"
+```
+
+## ⚡ Performance & Benchmarks
+
+50-iteration head-to-head benchmark comparing `urlcanary.check` / `urlcanary.differential`
+against the alternatives every Python program reaches for first: `urllib.parse.urlsplit`
+(the low-level parser everyone uses) and `validators.url` (the closest popular validator).
+
+Reproduce locally:
+
+```bash
+pip install validators   # optional, for the validator comparison
+python3 benchmarks/run_benchmark.py
+```
+
+Full table: [`benchmarks/BENCHMARK.md`](./benchmarks/BENCHMARK.md).
+
+### Aggregate (mean across 10 workload profiles, 5 runs each)
+
+| Implementation | Mean (ms) per 100 URLs | Peak (KB) | Detects parser-confusion? | Detects IP-literal bypass? |
+|---|---:|---:|:---:|:---:|
+| urlcanary.check | 7.6 | 94 | yes | yes |
+| urlcanary.differential | 3.5 | 112 | yes | no |
+| urllib.parse.urlsplit | 0.1 | 5 | no | no |
+| validators.url | 8.9 | 41 | no | no |
+
+**Trade-off:** `urlcanary.check` is ~70x slower than `urlsplit` because it runs the full
+allowlist gate *plus* the parser-differential probe. The slowdown is the cost of
+catching SSRF / parser-confusion bypasses — every `urlsplit` call alone misses them.
+`validators.url` is comparable in speed but returns only a boolean and does no
+differential analysis.
+
+## Why urlcanary?
+
+Python's `urllib.parse` is the only URL parser available to every Python program
+on the planet, and its docs themselves say:
+
+> *"The `urlsplit()` and `urlparse()` APIs do not perform validation of inputs. They may not raise errors on inputs that other applications consider invalid. They may also succeed on some inputs that might not be considered URLs elsewhere. … We recommend that users of these APIs where the values may be used anywhere with security implications code defensively."*
+> — [docs.python.org/3/library/urllib.parse.html](https://docs.python.org/3/library/urllib.parse.html)
+
+That "code defensively" footnote is the problem every Python team has to solve
+in isolation. `urlcanary` solves it once:
+
+- **`http://***@evil.com/`** — `urlsplit().hostname` returns `'evil.com'` while
+  the human sees `google.com`. `urlcanary.differential` flags this.
+- **Decimal/hex/octal IP literals** — `0x7f000001`, `2130706433`, `0177.0.0.1`
+  are all forms of `127.0.0.1` that an allowlist on `example.com` would miss.
+  `urlcanary` catches them all.
+- **Backslash as separator** — `http://example.com\@evil.com/` parses
+  differently across parsers. `urlcanary` flags the disagreement.
+- **Unicode lookalikes** — `exаmple.com` (Cyrillic 'а') is not `example.com`.
+  `urlcanary` flags the non-ASCII host.
+
+The competitive landscape:
+
+| Tool | Approach | Gap |
+|---|---|---|
+| `urllib.parse` | The parser everyone uses | Docs explicitly recommend not trusting it for security |
+| `validators.url` | True/False syntax check | No differential, no allowlist, no batch |
+| `rfc3986` | Stricter RFC 3986 parser | Still no allowlist, no differential, no rule engine |
+| `bl4ck0w1/diffURL` | Parser-diff demo | 1★, dormant, no allowlist, no CLI gate |
+| `PayloadsAllTheThings` | Markdown list of bypass strings | Not a program; copy-paste by hand |
+| **urlcanary** | Allowlist + parser-differential + JSON output | Empty seat filled |
+
+## Key Features
+
+- **Allowlist gate** — schemes, hosts (with wildcards), ports, userinfo,
+  IP literals, backslash, control chars, all opt-in/out.
+- **Parser differential** — compares `urlsplit`, `urlparse`, and a
+  percent-decode round-trip. Flags disagreement as `critical`/`high`/`medium`.
+- **IP literal detection** — `127.0.0.1`, `0x7f000001`, `2130706433`,
+  `0177.0.0.1`, `[::1]`, `[fe80::1]`, `localhost`, `*.localhost`,
+  `*.localdomain`.
+- **CLI gate** — `urlcanary urls.txt --rules rules.json --exit-code --deny-on critical`
+  drops into CI as a pre-deploy step.
+- **JSON output** — schema-stable `Finding` objects with `severity`,
+  `rule_violations`, `parser_anomalies`, `ip_literal_kind`, `recommendation`.
+- **Fuzz** — generate N mutated URLs from a seed that preserve the
+  visual host, so you can replay them against your own filters.
+- **Zero runtime dependencies** — pure Python stdlib. Tested on Python 3.11+.
+
+## Library API
+
+```python
+from urlcanary import check, Allowlist, differential, scan, fuzz, Finding
+```
+
+### `check(url, rules=None) -> list[Finding]`
+
+```python
+from urlcanary import check, Allowlist
+
+rules = Allowlist(
+    schemes={"http", "https"},
+    hosts={"example.com", "*.example.com"},
+    ports={80, 443},
+    forbid_userinfo=True,
+    forbid_ip_literals=True,
+    forbid_backslash=True,
+    forbid_control_chars=True,
+    forbid_uppercase_host=False,
+    forbid_uppercase_scheme=False,
+    forbid_default_port=False,
+    forbid_non_default_port=False,
+    allow_userinfo_with_known_host=False,
+)
+
+findings = check("https://EXAMPLE.com:443/path?x=1", rules=rules)
+# findings[0].severity == "ok"
+```
+
+### `differential(url) -> Differential`
+
+```python
+from urlcanary import differential
+
+diff = differential("http://***@evil.com/")
+# diff.urlsplit.hostname == "evil.com"
+# diff.urlparse.hostname == "google.com"
+# diff.disagreement   == "hostname"
+# diff.severity       == "critical"
+```
+
+### `scan(urls, rules=None) -> list[Finding]`
+
+```python
+from urlcanary import scan
+
+results = scan([
+    "https://a",
+    "http://b#@c",
+    "javascript:alert(1)",
+], rules=rules)
+# results -> list[Finding], one per input URL, in input order
+```
+
+### `fuzz(seed, count=50, seed_rng=None) -> list[str]`
+
+```python
+from urlcanary import fuzz
+
+corpus = fuzz("https://example.com", count=50)
+# 50 URLs, each preserving the visual host "example.com"
+```
+
+### `scan_file(path, rules=None) -> list[Finding]`
+
+```python
+from urlcanary import scan_file
+
+findings = scan_file("urls.txt", rules=rules)
+# urls.txt: one URL per line; findings[0].line == 1 for the first URL
+```
+
+## CLI
+
+```bash
+# Single URL
+urlcanary "http://***@evil.com/"
+
+# File of URLs
+urlcanary urls.txt --rules rules.json --format json --exit-code
+
+# CI gate
+urlcanary urls.txt --rules rules.json --deny-on critical
+
+# Generate a bypass corpus
+urlcanary fuzz --seed "https://example.com" --count 50 --output corpus.txt
+
+# Read from stdin
+cat urls.txt | urlcanary -
+
+# Exit codes
+# 0 = all clean
+# 1 = at least one finding
+# 2 = parse error
+# 3 = bad rules file
+```
+
+### Rules JSON schema
+
+```json
+{
+  "schemes": ["http", "https"],
+  "hosts": ["example.com", "*.example.com"],
+  "ports": [80, 443],
+  "forbid_userinfo": true,
+  "forbid_ip_literals": true,
+  "forbid_backslash": true,
+  "forbid_control_chars": true,
+  "forbid_uppercase_host": false,
+  "forbid_uppercase_scheme": false,
+  "forbid_default_port": false,
+  "forbid_non_default_port": false,
+  "allow_userinfo_with_known_host": false
+}
+```
+
+## Out of scope
+
+`urlcanary` is intentionally a *check* — it does not fetch, redirect, perform
+DNS, or open sockets. There is no `urllib.request`, no `socket`, no `requests`.
+This is a test-enforced invariant so the library can run as a request gate in
+an air-gapped CI runner.
+
+- No outbound HTTP client
+- No DNS resolver
+- No IP-geolocation / threat-intelligence feed
+- No HTML scraping / page-rewrite
+- No WHATWG browser-grade parser (we use `urllib.parse` as the source of truth)
+- No WAF / reverse proxy
+- No web UI / dashboard
+- No SQL store / persistent log of findings
+- No non-Python implementation
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

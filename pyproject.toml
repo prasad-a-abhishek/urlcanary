@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "urlcanary"
+version = "0.1.0"
+description = "URL parser-differential + allowlist gate: a canary in the URL parser for SSRF and parser-confusion bypasses."
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "repo-builder"}]
+requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Security",
+    "Topic :: Internet :: WWW/HTTP",
+    "Typing :: Typed",
+]
+# Intentionally zero runtime dependencies — the spec forbids any.
+# Every module in src/urlcanary uses only the Python standard library.
+# Tests use pytest which is declared as an optional-dependency only.
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[project.scripts]
+urlcanary = "urlcanary.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/prasad-a-abhishek/urlcanary"
+Source = "https://github.com/prasad-a-abhishek/urlcanary"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+urlcanary = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
