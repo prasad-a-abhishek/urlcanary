@@ -7,13 +7,12 @@ name = "urlcanary"
 version = "0.1.0"
 description = "URL parser-differential + allowlist gate: a canary in the URL parser for SSRF and parser-confusion bypasses."
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
 authors = [{name = "repo-builder"}]
 requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Security",

@@ -6,7 +6,6 @@ captures the worst violation observed.
 
 ``scan`` is a batch wrapper that flattens and order-preserves Findings.
 """
-
 from __future__ import annotations
 
 import ipaddress
@@ -18,24 +17,16 @@ from .differential import differential
 from .finding import Finding, Severity, max_severity, severity_at_least
 
 
-# Default ports per scheme; used for ``forbid_non_default_ports``.
 DEFAULT_PORTS: dict[str, int] = {
-    "http": 80,
-    "https": 443,
-    "ws": 80,
-    "wss": 443,
-    "ftp": 21,
-    "ssh": 22,
-    "gopher": 70,
-    "ldap": 389,
+    "http": 80, "https": 443, "ws": 80, "wss": 443,
+    "ftp": 21, "ssh": 22, "gopher": 70, "ldap": 389,
 }
 
 
 def _classify_ip_literal(host: str | None) -> str | None:
     """Return "ipv4", "ipv6" or None for a host string.
 
-    urllib.parse strips brackets from ``hostname`` so plain ``::1`` is OK.
-    We also catch obfuscated integer / hex / octal IPv4 forms that
+    Also catches obfuscated integer / hex / octal IPv4 forms that
     ``urlsplit`` does not de-obfuscate (``0x7f000001``, ``0177.0.0.1``,
     ``2130706433``, etc.) so the ``forbid_ip_literals`` rule fires before
     a downstream user-agent sends them to the kernel where some accept
@@ -43,64 +34,36 @@ def _classify_ip_literal(host: str | None) -> str | None:
     """
     if not host:
         return None
-    # Hostnames that always resolve to loopback: stdlib can't resolve
-    # but we can identify them as effectively-an-IP for SSRF defense.
     lower = host.lower().rstrip(".")
-    if lower == "localhost" or lower.endswith(".localhost") or lower.endswith(
-        ".localdomain"
-    ):
+    if lower == "localhost" or lower.endswith((".localhost", ".localdomain")):
         return "ipv4"
-    # Detect IPv6: urlsplit already strips brackets, so any string with
-    # ":" is likely IPv6. We attempt to parse it as such.
     if ":" in host:
         try:
             addr = ipaddress.ip_address(host)
         except ValueError:
-            # A malformed colon-containing string — not a host we care about.
-            # (e.g. ``garbage:::``).
             return None
-        if isinstance(addr, ipaddress.IPv6Address):
-            return "ipv6"
-        return None
-    # IPv4 literal — try the obvious form first.
+        return "ipv6" if isinstance(addr, ipaddress.IPv6Address) else None
     try:
         addr = ipaddress.ip_address(host)
         if isinstance(addr, ipaddress.IPv4Address):
             return "ipv4"
     except ValueError:
         pass
-    # Hex form: 0x7f000001 or 0x7f.0.0.1 (the latter after urlsplit's
-    # normaliser may collapse — but we still detect if any segment is
-    # 0x-prefixed).
-    if host.startswith("0x") or host.startswith("0X"):
+    if host.startswith(("0x", "0X")) or any(s.startswith("0x") for s in host.lower().split(".")):
         return "ipv4"
-    lower_dot = host.lower()
-    if any(seg.startswith("0x") for seg in lower_dot.split(".")):
-        return "ipv4"
-    # Legacy IPv4 text accepted by libc follows inet_aton semantics: one to
-    # four numeric components, with decimal, octal, or hex bases. Component
-    # widths depend on the number of parts (8.8.8.8, 8.8.16, 8.24, or 32
-    # bits). Validate the values so hostname-like numeric strings are not
-    # over-classified.
+    # Legacy IPv4 text (inet_aton semantics: 1-4 numeric components).
     parts = host.split(".")
     if 1 <= len(parts) <= 4 and all(parts):
         try:
-            values = [
-                int(p, 16) if p.lower().startswith("0x")
-                else int(p, 8) if len(p) > 1 and p.startswith("0")
-                else int(p, 10)
-                for p in parts
-            ]
+            values = [int(p, 16) if p.lower().startswith("0x")
+                      else int(p, 8) if len(p) > 1 and p.startswith("0")
+                      else int(p, 10) for p in parts]
         except ValueError:
             values = []
         if values:
-            limits = {
-                1: (0xFFFFFFFF,),
-                2: (0xFF, 0xFFFFFF),
-                3: (0xFF, 0xFF, 0xFFFF),
-                4: (0xFF, 0xFF, 0xFF, 0xFF),
-            }[len(values)]
-            if all(0 <= value <= limit for value, limit in zip(values, limits)):
+            limits = {1: (0xFFFFFFFF,), 2: (0xFF, 0xFFFFFF),
+                      3: (0xFF, 0xFF, 0xFFFF), 4: (0xFF, 0xFF, 0xFF, 0xFF)}[len(values)]
+            if all(0 <= v <= lim for v, lim in zip(values, limits)):
                 return "ipv4"
     return None
 
@@ -117,63 +80,72 @@ def _has_null_byte(s: str) -> bool:
     return "\x00" in s
 
 
-def _host_fingerprint(host: str | None) -> str | None:
-    """Return the lowercased host for comparison; None in, None out."""
-    return host.lower() if host else None
+def _raw_host(url: str) -> str:
+    """Extract host portion of ``url`` exactly as written.
 
-
-def _raw_host_from_url(url: str) -> str | None:
-    """Extract the host portion of ``url`` exactly as written.
-
-    This is needed when the rule cares about the *visual* casing of the
-    host (e.g. ``forbid_uppercase_host``) because ``urlsplit`` lowercases
-    the hostname for normalisation. Returns the substring between
-    ``://`` and the next ``/``, ``?``, ``#``, ``@``, or end-of-string,
-    with userinfo stripped. For single-colon schemes (``javascript:``,
-    ``data:``) there is no host; returns an empty string in that case.
+    Needed when a rule cares about *visual* casing (``forbid_uppercase_host``)
+    because ``urlsplit`` lowercases hostname. Returns the substring between
+    ``://`` and the next ``/``, ``?``, ``#``, ``@``, or end-of-string, with
+    userinfo stripped. Single-colon schemes (``javascript:``, ``data:``)
+    return "" since there is no host.
     """
     if not isinstance(url, str) or "://" not in url:
         return ""
     after = url.split("://", 1)[1]
     if "@" in after:
         after = after.split("@", 1)[1]
-    for delim in ("/", "?", "#"):
-        idx = after.find(delim)
-        if idx >= 0:
-            after = after[:idx]
+    for d in ("/", "?", "#"):
+        i = after.find(d)
+        if i >= 0:
+            after = after[:i]
     return after
+
+
+# Back-compat aliases used by tests.
+_raw_host_from_url = _raw_host
+_host_fingerprint = lambda h: h.lower() if h else None  # noqa: E731
 
 
 def _raw_port_has_leading_zero(url: str) -> bool:
     """Detect leading-zero port encoding in the raw URL.
 
-    ``urlsplit`` normalises ``:00080`` to ``80`` so the parsed port
-    always looks benign. To catch the bypass we examine the raw URL and
-    check whether the substring after the host and before either the
-    ``/`` or end-of-string begins with ``:0`` followed by more digits.
+    ``urlsplit`` normalises ``:00080`` to ``80`` so the parsed port always
+    looks benign. We examine the raw URL to catch the bypass.
     """
     if not isinstance(url, str) or "://" not in url:
         return False
     after = url.split("://", 1)[1]
     if "@" in after:
         after = after.split("@", 1)[1]
-    # Strip path / query / fragment so we examine the host[:port] only.
-    for delim in ("/", "?", "#"):
-        idx = after.find(delim)
-        if idx >= 0:
-            after = after[:idx]
-    # IPv6 bracket check: ports after ``]``.
+    for d in ("/", "?", "#"):
+        i = after.find(d)
+        if i >= 0:
+            after = after[:i]
     if after.startswith("["):
         close = after.find("]")
         if close < 0:
             return False
         after = after[close + 1:]
-    # Look for ``:`` followed by a port that starts with 0 and has more
-    # than one digit.
     if ":" not in after:
         return False
     port_str = after.rsplit(":", 1)[-1]
     return len(port_str) > 1 and port_str[0] == "0" and port_str.isdigit()
+
+
+# Rule-name → severity mapping. Escalates severity from rule violations.
+_RULES_AT_SEVERITY: dict[str, str] = {
+    "forbid_ip_literals": Severity.HIGH,
+    "forbid_userinfo": Severity.CRITICAL,
+    "forbid_null_bytes": Severity.CRITICAL,
+    "forbid_control_chars": Severity.CRITICAL,
+    "forbid_backslash": Severity.CRITICAL,
+    "forbid_uppercase_host": Severity.MEDIUM,
+    "scheme_not_in_allowlist": Severity.HIGH,
+    "host_not_in_allowlist": Severity.HIGH,
+    "port_not_in_allowlist": Severity.MEDIUM,
+    "non_default_port": Severity.MEDIUM,
+    "leading_zero_port": Severity.MEDIUM,
+}
 
 
 def check(url: str, rules: Allowlist | None = None) -> Finding:
@@ -183,10 +155,8 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
     differential is the baseline; the allowlist is layered on top.
     """
     rules = rules or Allowlist()
-
     finding = Finding(url=url)
 
-    # Empty / None URL guard.
     if url is None:
         finding.severity = Severity.CRITICAL
         finding.notes.append("url is None")
@@ -200,7 +170,6 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
         finding.notes.append("url is empty")
         return finding
 
-    # Control character / null byte / backslash string-level checks.
     if _has_control_chars(url):
         finding.rule_violations.append("forbid_control_chars")
         finding.notes.append("url contains ASCII control characters")
@@ -211,7 +180,6 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
         finding.rule_violations.append("forbid_backslash")
         finding.notes.append("url contains backslash")
 
-    # Now parse with urlsplit; this is the canonical component extractor.
     try:
         parts = urlsplit(url)
     except (ValueError, TypeError) as exc:
@@ -221,7 +189,7 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
 
     finding.scheme = parts.scheme.lower() if parts.scheme else None
     try:
-        finding.host = _host_fingerprint(parts.hostname)
+        finding.host = parts.hostname.lower() if parts.hostname else None
         finding.port = parts.port
         finding.userinfo = parts.username or None
     except (ValueError, TypeError) as exc:
@@ -229,18 +197,14 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
         finding.notes.append(f"port parse error: {exc}")
         return finding
 
-    # The parser-differential overlay.
     diff = differential(url)
     finding.parser_anomalies = [
-        f for f in diff.findings if f.get("field") in {"hostname", "scheme", "port", "path", "userinfo", "human_host"}
+        f for f in diff.findings
+        if f.get("field") in {"hostname", "scheme", "port", "path", "userinfo", "human_host"}
     ]
 
-    # Rule checks. Violation strings are bare names (the offending value
-    # is already captured on the Finding as a separate field — scheme,
-    # host, port — so callers can grep on the constant name).
     if finding.scheme and rules.schemes and finding.scheme not in rules.schemes:
         finding.rule_violations.append("scheme_not_in_allowlist")
-
     if rules.forbid_userinfo and finding.userinfo:
         finding.rule_violations.append("forbid_userinfo")
 
@@ -253,10 +217,7 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
         if not rules.host_matches(finding.host):
             finding.rule_violations.append("host_not_in_allowlist")
         if rules.forbid_uppercase_host:
-            # urlsplit lowercases hostname, so we cannot use parts.hostname
-            # to detect uppercase in the original URL. Re-extract the host
-            # portion from the raw URL between "://" and the next /, ?, #, or @.
-            raw_host = _raw_host_from_url(url)
+            raw_host = _raw_host(url)
             if raw_host and any(c.isupper() for c in raw_host):
                 finding.rule_violations.append("forbid_uppercase_host")
 
@@ -267,39 +228,15 @@ def check(url: str, rules: Allowlist | None = None) -> Finding:
             default = DEFAULT_PORTS.get(finding.scheme)
             if default is not None and finding.port != default:
                 finding.rule_violations.append("non_default_port")
-        # Detect leading-zero port encoding — urlsplit normalises it away
-        # so we must inspect the raw URL between "://" and the next /.
         if _raw_port_has_leading_zero(url):
             finding.rule_violations.append("leading_zero_port")
-            # Trigger at least a medium severity.
 
-    # Severity: parser-differential is the baseline; rule violations push
-    # it up. Null bytes / control chars are always critical.
     severities: list[str] = [diff.severity]
-
-    # If any rule violated, escalate. Set lookups on the bare violation
-    # names — the value is on the Finding dataclass already.
-    RULES_AT_SEVERITY: dict[str, str] = {
-        "forbid_ip_literals":      Severity.HIGH,
-        "forbid_userinfo":         Severity.CRITICAL,
-        "forbid_null_bytes":       Severity.CRITICAL,
-        "forbid_control_chars":    Severity.CRITICAL,
-        "forbid_backslash":        Severity.CRITICAL,
-        "forbid_uppercase_host":   Severity.MEDIUM,
-        "scheme_not_in_allowlist": Severity.HIGH,
-        "host_not_in_allowlist":   Severity.HIGH,
-        "port_not_in_allowlist":   Severity.MEDIUM,
-        "non_default_port":        Severity.MEDIUM,
-        "leading_zero_port":       Severity.MEDIUM,
-    }
     if finding.rule_violations:
-        for v in finding.rule_violations:
-            if v in RULES_AT_SEVERITY:
-                severities.append(RULES_AT_SEVERITY[v])
-
+        severities.extend(sev for v in finding.rule_violations
+                          if (sev := _RULES_AT_SEVERITY.get(v)) is not None)
     finding.severity = max_severity(*severities)
 
-    # Recommendation: a single actionable string for the CLI.
     if severity_at_least(finding.severity, Severity.CRITICAL):
         finding.recommendation = "reject"
     elif severity_at_least(finding.severity, Severity.HIGH):
@@ -334,7 +271,6 @@ def scan_file(path: str, rules: Allowlist | None = None) -> list[Finding]:
     """Scan a file of one URL per line. ``-`` means stdin."""
     if path == "-":
         from sys import stdin as _stdin
-
         lines = _stdin.read().splitlines()
     else:
         with open(path, "r", encoding="utf-8") as fh:

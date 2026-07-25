@@ -1,14 +1,7 @@
 """urlcanary — URL parser-differential + allowlist gate.
 
-A small, stdlib-only Python library that flags SSRF and parser-confusion
-bypasses in URLs by combining:
-  1. A strict allowlist (scheme / host / port / userinfo / path / IP literals)
-  2. A parser-differential between ``urllib.parse.urlsplit`` and
-     ``urllib.parse.urlparse`` (and a third pass on the percent-decoded form)
-     to surface the exact bypass class Orange Tsai named in his 2017 paper.
-
 Public API:
-  - ``check(url, rules=...)``        → ``list[Finding]``
+  - ``check(url, rules=...)``        → ``Finding``
   - ``differential(url)``            → ``Differential``
   - ``scan(urls, rules=...)``        → ``list[Finding]`` (flat, in input order)
   - ``fuzz(seed, count=...)``        → ``list[str]``
