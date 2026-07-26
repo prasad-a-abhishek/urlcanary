@@ -9,7 +9,7 @@
 ## Quick Start
 
 ```bash
-pip install git+https://github.com/prasad-a-abhishek/urlcanary.git
+pip install urlcanary
 ```
 
 ```python
